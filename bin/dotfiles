@@ -25,7 +25,7 @@ Usage: dotfiles <command> [options]
 Commands:
   install [opts]   Show the tool menu and install (options as scripts/install.sh, e.g. --all)
   update [opts]    Pull the latest dotfiles, then re-apply your saved selection
-  upgrade          Upgrade tools and AI agents (mise upgrade, rustup update)
+  upgrade          Upgrade tools, AI agents and shell plugins (mise, rustup, Oh My Zsh)
   doctor           Check that every selected tool is installed
   list             Show the tool catalog
   dir              Print the dotfiles checkout path
@@ -62,6 +62,12 @@ case "$cmd" in
     if command -v rustup >/dev/null 2>&1; then
       rustup update
     fi
+    for dir in "$HOME/.oh-my-zsh" "$HOME"/.oh-my-zsh/custom/plugins/*; do
+      if [[ -d "$dir/.git" ]]; then
+        echo "[git] update $dir"
+        git -C "$dir" pull --ff-only --quiet || echo "[warn] could not update $dir"
+      fi
+    done
     ;;
   doctor)
     status=0

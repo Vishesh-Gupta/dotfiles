@@ -26,6 +26,9 @@ fi
 # Docker CLI completion path (compinit handled by OMZ).
 fpath=("$HOME/.docker/completions" $fpath)
 
+# No update check at shell start; `dotfiles upgrade` updates Oh My Zsh and plugins.
+zstyle ':omz:update' mode disabled
+
 if [[ -r "$ZSH/oh-my-zsh.sh" ]]; then
   source "$ZSH/oh-my-zsh.sh"
 else

@@ -1,5 +1,7 @@
 # History. Loaded after Oh My Zsh so these settings win.
 
+# Oh My Zsh sets this too, but history must survive without it (--no-packages).
+HISTFILE="${HISTFILE:-$HOME/.zsh_history}"
 HISTSIZE=100000
 SAVEHIST=100000
 

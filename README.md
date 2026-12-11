@@ -56,7 +56,7 @@ After setup, manage the machine like Homebrew:
 | --- | --- |
 | `dotfiles install` | Open the menu again to add or remove tools |
 | `dotfiles update` | Pull the latest dotfiles and re-apply your selection |
-| `dotfiles upgrade` | Upgrade every tool and AI agent (`mise upgrade`, plus `rustup update` for the stable toolchain) |
+| `dotfiles upgrade` | Upgrade every tool, AI agent and zsh plugin (`mise upgrade`, `rustup update`, Oh My Zsh and plugins) |
 | `dotfiles doctor` | Check that everything you selected is installed |
 | `dotfiles list` | Show the tool catalog |
 | `dotfiles dir` | Print where the dotfiles live (`~/.dotfiles`) |
@@ -88,7 +88,7 @@ After setup, manage the machine like Homebrew:
 - **fzf:** `Ctrl-T` finds files (with a `bat` preview), `Alt-C` jumps to a directory (with an `eza` tree preview), `Ctrl-R` searches history, and `**<Tab>` gives fuzzy path completion.
 - **eza:** `ls`, `la`, `ll` (git status, relative times), `lt` (tree).
 - **zoxide:** `cd` learns your directories; `cd foo` jumps to the best match.
-- **git + delta:** highlighted diffs, `zdiff3` conflicts, `pull --rebase` with autostash, auto upstream on first push, pruning on fetch. Keep your name and email in `~/.gitconfig`.
+- **git + delta:** highlighted diffs, `diff3` conflicts, `pull --rebase` with autostash, auto upstream on first push, pruning on fetch. Keep your name and email in `~/.gitconfig` (created empty by the installer, so `git config --global` writes there and not into this repo).
 - **mise:** per-project versions from `mise.toml`, `.nvmrc`, `.python-version`, `.go-version`.
 - **History:** 100k entries shared across shells, with no duplicates. Commands starting with a space are not saved.
 - **Helpers:** `view <file>`, `git-cleanup` (asks first), `tfinit`, `bench-shell`.
