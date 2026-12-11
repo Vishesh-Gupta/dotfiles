@@ -23,6 +23,8 @@ SELF_DESTRUCT=0
 DRY_RUN=0
 INSTALL_PACKAGES=1
 INTERACTIVE=1
+# Steps that failed but did not stop the rest of the install.
+FAILED=()
 SELECT_ALL=0
 TOOLS_ARG=""
 LIST_ONLY=0
@@ -142,7 +144,7 @@ as_root() {
     run_cmd sudo "$@"
   else
     echo "Need root for: $* (run as root or install sudo)."
-    exit 1
+    return 1
   fi
 }
 
@@ -414,7 +416,14 @@ ensure_homebrew() {
   fi
 
   echo "Homebrew not found. Installing Homebrew..."
-  /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)" </dev/tty
+  local brew_install
+  brew_install="$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
+  if (( INTERACTIVE )) && have_tty; then
+    /bin/bash -c "$brew_install" </dev/tty
+  else
+    # --yes/--all or no terminal: let Homebrew run without prompting.
+    NONINTERACTIVE=1 /bin/bash -c "$brew_install" </dev/null
+  fi
   if [[ -x /opt/homebrew/bin/brew ]]; then
     eval "$(/opt/homebrew/bin/brew shellenv)"
   elif [[ -x /usr/local/bin/brew ]]; then
@@ -438,7 +447,8 @@ install_system_packages() {
     debian)
       local missing=() pkg
       for pkg in "${APT_PACKAGES[@]}"; do
-        dpkg -s "$pkg" >/dev/null 2>&1 || missing+=("$pkg")
+        # Not `dpkg -s`: it succeeds for removed packages that left config files behind.
+        [[ "$(dpkg-query -W -f='${db:Status-Status}' "$pkg" 2>/dev/null)" == "installed" ]] || missing+=("$pkg")
       done
       if (( ${#missing[@]} == 0 )); then
         echo "[skip] apt packages already installed"
@@ -468,7 +478,7 @@ install_casks() {
       echo "[skip] app already installed: $cask"
     else
       echo "[install] app: $cask"
-      run_cmd brew install --cask "$cask"
+      run_cmd brew install --cask "$cask" || FAILED+=("app: $cask")
     fi
   done
 }
@@ -557,8 +567,11 @@ write_mise_config() {
 install_mise_tools() {
   echo "[mise] install selected tools"
   # Run from $HOME so only the global config applies.
-  (cd "$HOME" && run_cmd "$MISE_BIN" install --yes)
-  run_cmd "$MISE_BIN" reshim
+  # One broken upstream release must not stop the shell setup below.
+  if ! (cd "$HOME" && run_cmd "$MISE_BIN" install --yes); then
+    FAILED+=("mise tools (see the errors above)")
+  fi
+  run_cmd "$MISE_BIN" reshim || true
 }
 
 # macOS already defaults to zsh; Debian defaults to bash.
@@ -575,7 +588,9 @@ ensure_zsh_login_shell() {
   fi
 
   echo "[shell] set login shell for $user to $zsh_path"
-  as_root chsh -s "$zsh_path" "$user" || echo "[warn] could not change login shell; run: chsh -s $zsh_path"
+  # Without sudo, chsh can still change your own shell (it asks for your password).
+  as_root chsh -s "$zsh_path" "$user" || run_cmd chsh -s "$zsh_path" \
+    || echo "[warn] could not change login shell; run: chsh -s $zsh_path"
 }
 
 clone_if_missing() {
@@ -732,6 +747,8 @@ if (( INSTALL_PACKAGES )); then
     fi
   fi
   print_selection
+  # Save now, so a re-run after a failed step starts from these choices.
+  save_selection
 
   install_system_packages
 fi
@@ -750,7 +767,6 @@ if (( INSTALL_PACKAGES )); then
   clone_if_missing "https://github.com/zsh-users/zsh-syntax-highlighting.git" "$HOME/.oh-my-zsh/custom/plugins/zsh-syntax-highlighting"
 
   ensure_zsh_login_shell
-  save_selection
 fi
 
 if (( SELF_DESTRUCT )); then
@@ -765,6 +781,12 @@ if (( SELF_DESTRUCT )); then
 fi
 
 echo ""
+if (( ${#FAILED[@]} )); then
+  echo "Setup finished with errors in:"
+  printf '  - %s\n' "${FAILED[@]}"
+  echo "Fix or deselect those, then re-run: dotfiles install --yes"
+  exit 1
+fi
 if (( DRY_RUN )); then
   echo "Dry run complete. No changes were made."
 else
