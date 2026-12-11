@@ -192,6 +192,13 @@ backups=("$link_home"/.dotfiles-backup/*)
 [[ -f "${backups[0]}/.zshrc.d/local.zsh" ]] || fail "existing .zshrc.d should be backed up"
 pass "link install backs up existing files"
 
+env -u XDG_CONFIG_HOME HOME="$link_home" git config --global user.email test@example.com
+[[ "$(git config --file "$link_home/.gitconfig" user.email)" == "test@example.com" ]] \
+  || fail "git config --global should write to ~/.gitconfig"
+git config --file "$REPO_ROOT/.config/git/config" user.email >/dev/null \
+  && fail "git config --global must not write into the repo's .config/git/config"
+pass "git config --global stays out of the repo"
+
 sleep 1
 HOME="$link_home" DOTFILES_SKIP_OS_CHECK=1 bash "$REPO_ROOT/scripts/install.sh" --link --no-packages >/dev/null
 backups=("$link_home"/.dotfiles-backup/*)
