@@ -537,8 +537,6 @@ write_mise_config() {
     echo "[settings]"
     echo "# Read .nvmrc, .python-version, etc. so existing projects just work."
     echo 'idiomatic_version_file_enable_tools = ["node", "python", "go"]'
-    echo "# Install Python CLIs (pipx: tools) with uv."
-    echo "pipx.uvx = true"
   } > "$tmp"
 
   echo "[mise] write $MISE_CONFIG"
@@ -558,23 +556,6 @@ install_mise_tools() {
   # Run from $HOME so only the global config applies.
   (cd "$HOME" && run_cmd "$MISE_BIN" install --yes)
   run_cmd "$MISE_BIN" reshim
-}
-
-# Rust toolchain via the official rustup installer. PATH is managed by the
-# dotfiles (~/.zshenv sources ~/.cargo/env), so rustup must not edit rc files.
-install_rust() {
-  is_selected_kind rustup || return 0
-  if command -v rustup >/dev/null 2>&1 || [[ -x "$HOME/.cargo/bin/rustup" ]]; then
-    echo "[skip] rustup already installed"
-    return 0
-  fi
-
-  echo "[install] rustup (stable toolchain + rust-analyzer)"
-  if (( DRY_RUN )); then
-    echo "[dry-run] curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --no-modify-path --profile default --component rust-analyzer"
-    return 0
-  fi
-  curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --no-modify-path --profile default --component rust-analyzer
 }
 
 # macOS already defaults to zsh; Debian defaults to bash.
@@ -758,7 +739,6 @@ if (( INSTALL_PACKAGES )); then
   write_mise_config
   ensure_mise
   install_mise_tools
-  install_rust
   install_casks
 
   clone_if_missing "https://github.com/ohmyzsh/ohmyzsh.git" "$HOME/.oh-my-zsh"
