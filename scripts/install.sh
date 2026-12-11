@@ -537,6 +537,9 @@ write_mise_config() {
     echo "[settings]"
     echo "# Read .nvmrc, .python-version, etc. so existing projects just work."
     echo 'idiomatic_version_file_enable_tools = ["node", "python", "go"]'
+    echo "# mise skips releases younger than 24h, but cursor-agent's download URL only"
+    echo "# serves its newest release, so it would be uninstallable for a day after each one."
+    echo 'minimum_release_age_excludes = ["cursor-agent"]'
   } > "$tmp"
 
   echo "[mise] write $MISE_CONFIG"
