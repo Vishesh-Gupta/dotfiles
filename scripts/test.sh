@@ -45,6 +45,8 @@ pass "zsh config syntax checks"
 git config --file "$REPO_ROOT/.config/git/config" --list >/dev/null || fail "invalid .config/git/config"
 pass "git config parses"
 
+python3 -c 'import tomllib' 2>/dev/null || fail "python3 >= 3.11 (for tomllib) is required to check TOML"
+
 toml_keys() {
   python3 -c 'import sys, tomllib; print(" ".join(tomllib.load(open(sys.argv[1], "rb")).get("tools", {})))' "$1"
 }

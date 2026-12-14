@@ -33,7 +33,7 @@ AI agents
   ...
 Languages
   [x] Node.js (LTS)
-  [x] Python 3.13 + uv
+  [x] Python 3.15 + uv
   ...
 ```
 
@@ -56,7 +56,7 @@ After setup, manage the machine like Homebrew:
 | --- | --- |
 | `dotfiles install` | Open the menu again to add or remove tools |
 | `dotfiles update` | Pull the latest dotfiles and re-apply your selection |
-| `dotfiles upgrade` | Upgrade every tool and AI agent (`mise upgrade`, `rustup update`) |
+| `dotfiles upgrade` | Upgrade every tool and AI agent (`mise upgrade`, plus `rustup update` for the stable toolchain) |
 | `dotfiles doctor` | Check that everything you selected is installed |
 | `dotfiles list` | Show the tool catalog |
 | `dotfiles dir` | Print where the dotfiles live (`~/.dotfiles`) |
@@ -66,8 +66,7 @@ After setup, manage the machine like Homebrew:
 | Layer | macOS | Debian / Ubuntu |
 | --- | --- | --- |
 | Base system | Command Line Tools (git) | apt: `zsh`, `git`, `curl`, `build-essential`, ... (sudo only if not root) |
-| CLI tools, runtimes, AI agents | **mise** | **mise** (same versions) |
-| Rust | rustup | rustup |
+| CLI tools, runtimes (incl. Rust via rustup), AI agents | **mise** | **mise** (same versions) |
 | Desktop apps | Homebrew casks (only if you pick one) | n/a |
 
 - **[`tools.conf`](tools.conf)** is the catalog behind the menu. Each line is a tool id, section, label, default (`core`/`on`/`off`) and how to install it. To add a tool, add a line, then run `dotfiles install`.
