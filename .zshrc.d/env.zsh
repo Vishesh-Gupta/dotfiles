@@ -7,8 +7,10 @@ fi
 
 if (( $+commands[nvim] )); then
   export EDITOR=nvim
-else
+elif (( $+commands[vim] )); then
   export EDITOR=vim
+else
+  export EDITOR=vi
 fi
 export VISUAL="$EDITOR"
 

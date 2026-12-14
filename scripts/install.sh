@@ -695,6 +695,7 @@ sync_dotfiles() {
   sync_item "$REPO_ROOT/.config/ai/AGENTS.md" "$HOME/.config/opencode/AGENTS.md"
 
   ensure_secrets_template
+  ensure_user_gitconfig
 
   # Lets the `dotfiles` command find this checkout.
   echo "[state] $STATE_DIR/repo"
@@ -702,6 +703,18 @@ sync_dotfiles() {
     mkdir -p "$STATE_DIR"
     echo "$REPO_ROOT" > "$STATE_DIR/repo"
   fi
+}
+
+# `git config --global` writes to ~/.gitconfig only if it exists; otherwise it
+# writes into ~/.config/git/config, which is linked into this repo.
+ensure_user_gitconfig() {
+  [[ -e "$HOME/.gitconfig" ]] && return 0
+  echo "[create] $HOME/.gitconfig"
+  (( DRY_RUN )) && return 0
+  cat > "$HOME/.gitconfig" <<'EOF'
+# Your own git settings (name, email, signing). Shared defaults live in
+# ~/.config/git/config from the dotfiles repo.
+EOF
 }
 
 # Untracked, owner-only file for API keys. Never overwritten.
