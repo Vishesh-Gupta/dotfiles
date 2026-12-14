@@ -45,6 +45,8 @@ pass "zsh config syntax checks"
 git config --file "$REPO_ROOT/.config/git/config" --list >/dev/null || fail "invalid .config/git/config"
 pass "git config parses"
 
+python3 -c 'import tomllib' 2>/dev/null || fail "python3 >= 3.11 (for tomllib) is required to check TOML"
+
 toml_keys() {
   python3 -c 'import sys, tomllib; print(" ".join(tomllib.load(open(sys.argv[1], "rb")).get("tools", {})))' "$1"
 }
@@ -129,9 +131,22 @@ for tool in bash curl mktemp dirname cat rm; do
   ln -s "$(command -v "$tool")" "$nogit_bin/$tool"
 done
 bootstrap_nogit_out="$(HOME="$tmp_home" PATH="$nogit_bin" bash "$REPO_ROOT/scripts/bootstrap.sh" --dry-run)"
-rm -rf "$nogit_bin"
 assert_contains "$bootstrap_nogit_out" "archive/main.tar.gz" "bootstrap downloads a tarball without git"
 pass "bootstrap tarball fallback"
+
+# ...but never swaps an existing git checkout for a tarball (local commits would be lost).
+fake_checkout="$tmp_home/checkout"
+mkdir -p "$fake_checkout/.git" "$fake_checkout/scripts"
+touch "$fake_checkout/scripts/install.sh"
+set +e
+bootstrap_keep_out="$(HOME="$tmp_home" PATH="$nogit_bin" DOTFILES_DIR="$fake_checkout" bash "$REPO_ROOT/scripts/bootstrap.sh" --dry-run 2>&1)"
+bootstrap_keep_status=$?
+set -e
+rm -rf "$nogit_bin"
+[[ $bootstrap_keep_status -ne 0 ]] || fail "bootstrap should stop when a git checkout exists but git is missing"
+[[ "$bootstrap_keep_out" != *"rm -rf"* ]] || fail "bootstrap must not delete a git checkout"
+assert_contains "$bootstrap_keep_out" "git does not work here" "bootstrap explains the missing git"
+pass "bootstrap keeps a git checkout when git is missing"
 
 dotfiles_help="$(bash "$REPO_ROOT/bin/dotfiles" help)"
 assert_contains "$dotfiles_help" "upgrade" "dotfiles help lists commands"
@@ -176,6 +191,13 @@ backups=("$link_home"/.dotfiles-backup/*)
 [[ "$(<"${backups[0]}/.zshrc")" == "old zshrc" ]] || fail "existing .zshrc should be backed up"
 [[ -f "${backups[0]}/.zshrc.d/local.zsh" ]] || fail "existing .zshrc.d should be backed up"
 pass "link install backs up existing files"
+
+env -u XDG_CONFIG_HOME HOME="$link_home" git config --global user.email test@example.com
+[[ "$(git config --file "$link_home/.gitconfig" user.email)" == "test@example.com" ]] \
+  || fail "git config --global should write to ~/.gitconfig"
+git config --file "$REPO_ROOT/.config/git/config" user.email >/dev/null \
+  && fail "git config --global must not write into the repo's .config/git/config"
+pass "git config --global stays out of the repo"
 
 sleep 1
 HOME="$link_home" DOTFILES_SKIP_OS_CHECK=1 bash "$REPO_ROOT/scripts/install.sh" --link --no-packages >/dev/null

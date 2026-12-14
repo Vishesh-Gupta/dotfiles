@@ -14,7 +14,8 @@
   algorithm = histogram
   colorMoved = default
 [merge]
-  conflictstyle = zdiff3
+  # zdiff3 is nicer but makes merges fail outright on git < 2.35 (Ubuntu 22.04).
+  conflictstyle = diff3
 [pull]
   rebase = true
 [rebase]
@@ -26,7 +27,6 @@
   followTags = true
 [fetch]
   prune = true
-  pruneTags = true
 [rerere]
   enabled = true
 [branch]

@@ -94,6 +94,7 @@ download() {
 fetch_tarball() {
   local tmp
   tmp="$(mktemp -d "${TMPDIR:-/tmp}/dotfiles-bootstrap.XXXXXX")"
+  BOOTSTRAP_TMP="$tmp"
   # shellcheck disable=SC2064  # expand tmp now
   trap "rm -rf '$tmp'" EXIT
 
@@ -112,7 +113,12 @@ fetch_tarball() {
   run_cmd mv "$tmp/dotfiles" "$DOTFILES_DIR"
 }
 
-if [[ -d "$DOTFILES_DIR/.git" ]] && have_git; then
+if [[ -d "$DOTFILES_DIR/.git" ]] && ! have_git; then
+  # Never replace a git checkout with a tarball: that would drop local commits.
+  echo "$DOTFILES_DIR is a git checkout, but git does not work here."
+  echo "Install git (macOS: xcode-select --install), then re-run."
+  exit 1
+elif [[ -d "$DOTFILES_DIR/.git" ]]; then
   echo "[bootstrap] updating $DOTFILES_DIR"
   run_cmd git -C "$DOTFILES_DIR" pull --ff-only
 elif [[ ! -e "$DOTFILES_DIR" ]] && have_git; then
@@ -131,4 +137,6 @@ if (( DRY_RUN )) && [[ ! -f "$DOTFILES_DIR/scripts/install.sh" ]]; then
   echo "[dry-run] bash $DOTFILES_DIR/scripts/install.sh ${INSTALL_ARGS[*]-}"
   exit 0
 fi
+# exec skips the EXIT trap, so remove the download first.
+[[ -n "${BOOTSTRAP_TMP:-}" ]] && rm -rf "$BOOTSTRAP_TMP"
 exec bash "$DOTFILES_DIR/scripts/install.sh" ${INSTALL_ARGS[@]+"${INSTALL_ARGS[@]}"}
