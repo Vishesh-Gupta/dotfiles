@@ -131,9 +131,22 @@ for tool in bash curl mktemp dirname cat rm; do
   ln -s "$(command -v "$tool")" "$nogit_bin/$tool"
 done
 bootstrap_nogit_out="$(HOME="$tmp_home" PATH="$nogit_bin" bash "$REPO_ROOT/scripts/bootstrap.sh" --dry-run)"
-rm -rf "$nogit_bin"
 assert_contains "$bootstrap_nogit_out" "archive/main.tar.gz" "bootstrap downloads a tarball without git"
 pass "bootstrap tarball fallback"
+
+# ...but never swaps an existing git checkout for a tarball (local commits would be lost).
+fake_checkout="$tmp_home/checkout"
+mkdir -p "$fake_checkout/.git" "$fake_checkout/scripts"
+touch "$fake_checkout/scripts/install.sh"
+set +e
+bootstrap_keep_out="$(HOME="$tmp_home" PATH="$nogit_bin" DOTFILES_DIR="$fake_checkout" bash "$REPO_ROOT/scripts/bootstrap.sh" --dry-run 2>&1)"
+bootstrap_keep_status=$?
+set -e
+rm -rf "$nogit_bin"
+[[ $bootstrap_keep_status -ne 0 ]] || fail "bootstrap should stop when a git checkout exists but git is missing"
+[[ "$bootstrap_keep_out" != *"rm -rf"* ]] || fail "bootstrap must not delete a git checkout"
+assert_contains "$bootstrap_keep_out" "git does not work here" "bootstrap explains the missing git"
+pass "bootstrap keeps a git checkout when git is missing"
 
 dotfiles_help="$(bash "$REPO_ROOT/bin/dotfiles" help)"
 assert_contains "$dotfiles_help" "upgrade" "dotfiles help lists commands"
