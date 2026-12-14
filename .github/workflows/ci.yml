@@ -66,6 +66,7 @@ jobs:
       # The suite ends with the security scan; macOS runners lack shellcheck.
       - name: Install test tools
         uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+
         with:
           mise_toml: |
             [tools]
