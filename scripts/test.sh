@@ -68,7 +68,11 @@ generated_mise_config() {
 
 list_out="$(DOTFILES_SKIP_OS_CHECK=1 bash "$REPO_ROOT/scripts/install.sh" --list)"
 assert_contains "$list_out" "claude" "catalog lists claude"
-[[ "$list_out" != *"macos-defaults"* && "$list_out" != *"Ghostty"* ]] || fail "macOS-only entries must be hidden on other platforms"
+if [[ "$(uname -s)" == "Darwin" ]]; then
+  [[ "$list_out" == *"macOS settings"* && "$list_out" == *"Ghostty"* ]] || fail "macOS-only entries should be listed on macOS"
+else
+  [[ "$list_out" != *"macOS settings"* && "$list_out" != *"Ghostty"* ]] || fail "macOS-only entries must be hidden on other platforms"
+fi
 pass "tool catalog lists"
 
 for flags in "--yes" "--all" "--tools gemini,aider,llm,python"; do
