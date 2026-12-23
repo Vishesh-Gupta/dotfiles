@@ -66,7 +66,6 @@ jobs:
       # The suite ends with the security scan; macOS runners lack shellcheck.
       - name: Install test tools
         uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
-
         with:
           mise_toml: |
             [tools]
@@ -121,9 +120,22 @@ jobs:
           # Non-interactive shells (what AI agents spawn) must see the tools too.
           # shellcheck disable=SC2016  # the inner script must expand in the target shell
           for shell in "zsh -c" "bash -lc"; do
-            $shell 'for c in claude gemini rg fd fzf node python uv gh cargo; do command -v "$c" >/dev/null || { echo "not on PATH: $c"; exit 1; }; done' \
+            $shell 'for c in claude gemini rg fd fzf node python uv gh cargo nvim ast-grep; do command -v "$c" >/dev/null || { echo "not on PATH: $c"; exit 1; }; done' \
               || { echo "missing tools in: $shell"; exit 1; }
           done
+
+      # Not part of --yes (it is off by default), so run it here on a real Mac.
+      - name: macOS settings script
+        if: runner.os == 'macOS'
+        run: |
+          /bin/bash ./scripts/macos-defaults.sh
+          [[ "$(defaults read com.apple.dock autohide)" == "1" ]]
+          [[ "$(defaults read NSGlobalDomain KeyRepeat)" == "2" ]]
+          [[ "$(defaults read com.apple.screencapture location)" == "$HOME/Screenshots" ]]
+          # A second run must find nothing left to change.
+          second="$(/bin/bash ./scripts/macos-defaults.sh)"
+          echo "$second"
+          [[ "$second" == "[macos] settings already applied" ]]
 
   # The documented one-liner, against this branch.
   bootstrap:

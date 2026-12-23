@@ -4,7 +4,8 @@
 #   dotfiles install   pick tools from the menu and install them
 #   dotfiles update    pull the latest dotfiles and re-apply your selection
 #   dotfiles upgrade   upgrade installed tools and AI agents
-#   dotfiles doctor    check that everything selected is installed
+#   dotfiles onboard   first-run questions: git name and email, GitHub sign-in
+#   dotfiles doctor    check that everything selected is installed and set up
 
 set -euo pipefail
 
@@ -14,6 +15,9 @@ if [[ -z "$REPO" ]] && [[ -r "$STATE_DIR/repo" ]]; then
   REPO="$(cat "$STATE_DIR/repo")"
 fi
 REPO="${REPO:-$HOME/.dotfiles}"
+
+# Find mise's tools (git, gh, ...) even when called before the shell config is loaded.
+export PATH="$HOME/.local/bin:$HOME/.local/share/mise/shims:$PATH"
 
 MISE="$HOME/.local/bin/mise"
 command -v mise >/dev/null 2>&1 && MISE="$(command -v mise)"
@@ -26,7 +30,8 @@ Commands:
   install [opts]   Show the tool menu and install (options as scripts/install.sh, e.g. --all)
   update [opts]    Pull the latest dotfiles, then re-apply your saved selection
   upgrade          Upgrade tools, AI agents and shell plugins (mise, rustup, Oh My Zsh)
-  doctor           Check that every selected tool is installed
+  onboard          Set your git name and email and sign in to GitHub (asks only what is missing)
+  doctor           Check tools, linked files, login shell, git identity and sign-ins
   list             Show the tool catalog
   dir              Print the dotfiles checkout path
 USAGE
@@ -37,6 +42,181 @@ require_repo() {
     echo "dotfiles checkout not found at $REPO. Re-run the bootstrap one-liner."
     exit 1
   fi
+}
+
+have_tty() {
+  { : <>/dev/tty; } 2>/dev/null
+}
+
+# Ask on the terminal, so it also works at the end of `curl ... | bash`.
+ask() {
+  local answer=""
+  printf '%s' "$1" > /dev/tty
+  IFS= read -r answer < /dev/tty || true
+  printf '%s' "$answer"
+}
+
+onboard() {
+  local name email answer
+  name="$(git config --global user.name 2>/dev/null || true)"
+  email="$(git config --global user.email 2>/dev/null || true)"
+
+  if ! have_tty; then
+    echo "No terminal to ask on. Set these yourself:"
+    [[ -n "$name" ]] || echo "  git config --global user.name \"Your Name\""
+    [[ -n "$email" ]] || echo "  git config --global user.email you@example.com"
+    echo "  gh auth login"
+    return 0
+  fi
+
+  if [[ -n "$name" && -n "$email" ]]; then
+    echo "[skip] git identity: $name <$email>"
+  elif ! git --version >/dev/null 2>&1; then
+    echo "[warn] git is not installed; skipping git identity"
+  else
+    echo "Git needs a name and email for your commits (saved in ~/.gitconfig)."
+    if [[ -z "$name" ]]; then
+      name="$(ask 'Your name: ')"
+      [[ -z "$name" ]] || git config --global user.name "$name"
+    fi
+    if [[ -z "$email" ]]; then
+      email="$(ask 'Your email: ')"
+      [[ -z "$email" ]] || git config --global user.email "$email"
+    fi
+    if [[ -n "$name" && -n "$email" ]]; then
+      echo "[git] identity: $name <$email>"
+    else
+      echo "[warn] git identity not complete; run: dotfiles onboard"
+    fi
+  fi
+
+  if ! command -v gh >/dev/null 2>&1; then
+    echo "[skip] GitHub sign-in: gh is not installed (tick 'GitHub CLI' in: dotfiles install)"
+  elif gh auth status >/dev/null 2>&1; then
+    echo "[skip] GitHub: already signed in"
+  else
+    # gh can create and upload an SSH key during login, so no separate ssh-keygen step.
+    answer="$(ask 'Sign in to GitHub now? gh sets up git access and can create an SSH key. [Y/n] ')"
+    case "$answer" in
+      n|N|no|No|NO) echo "[skip] GitHub sign-in (later: gh auth login)" ;;
+      *) gh auth login < /dev/tty > /dev/tty 2>&1 || echo "[warn] GitHub sign-in did not finish; run: gh auth login" ;;
+    esac
+  fi
+}
+
+# doctor output: [ok], [warn] (worth fixing, exit code stays 0) and [fail] (exit code 1).
+DOCTOR_STATUS=0
+ok() { echo "[ok]   $*"; }
+warn() { echo "[warn] $*"; }
+bad() { echo "[fail] $*"; DOCTOR_STATUS=1; }
+
+indent() {
+  local line
+  while IFS= read -r line; do
+    echo "         $line"
+  done <<<"$1"
+}
+
+login_shell() {
+  local user
+  user="$(id -un)"
+  if command -v getent >/dev/null 2>&1; then
+    getent passwd "$user" | cut -d: -f7
+  elif command -v dscl >/dev/null 2>&1; then
+    dscl . -read "/Users/$user" UserShell 2>/dev/null | awk '{ print $2 }'
+  fi
+}
+
+file_mode() {
+  stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1" 2>/dev/null
+}
+
+doctor() {
+  local missing problems path broken=0 shell mode name email plugin secrets="$HOME/.config/ai/secrets.env"
+
+  if [[ -f "$REPO/scripts/install.sh" ]]; then
+    ok "dotfiles checkout: $REPO"
+  else
+    warn "dotfiles checkout not found at $REPO (fine after --self-destruct; else re-run the bootstrap one-liner)"
+  fi
+  if [[ -r "$STATE_DIR/selected-tools" ]]; then
+    echo "       selected: $(tr '\n' ' ' < "$STATE_DIR/selected-tools")"
+  fi
+
+  if [[ ! -x "$MISE" ]]; then
+    bad "mise is not installed (run: dotfiles install)"
+  else
+    # A tool whose version cannot be resolved is not listed as missing; mise
+    # only warns about it, so warnings count as a failure here too.
+    problems="$(cd "$HOME"; "$MISE" ls --missing 2>&1 >/dev/null | grep -E 'WARN|ERROR' || true)"
+    missing="$(cd "$HOME"; "$MISE" ls --missing 2>/dev/null || true)"
+    if [[ -n "$missing" ]]; then
+      bad "tools not installed (run: dotfiles install --yes):"
+      indent "$missing"
+    fi
+    if [[ -n "$problems" ]]; then
+      bad "mise could not check every tool:"
+      indent "$problems"
+    fi
+    [[ -n "$missing$problems" ]] || ok "every selected tool is installed"
+  fi
+
+  if [[ -r "$STATE_DIR/managed-files" ]]; then
+    while IFS= read -r path; do
+      # -e follows links, so a link into a moved or deleted checkout counts as missing.
+      if [[ -n "$path" && ! -e "$path" ]]; then
+        bad "missing or broken link: $path (run: dotfiles install --yes)"
+        broken=1
+      fi
+    done < "$STATE_DIR/managed-files"
+    (( broken )) || ok "config files are in place"
+  fi
+
+  shell="$(login_shell)"
+  if [[ "$shell" == */zsh ]]; then
+    ok "login shell: $shell"
+  elif [[ -n "$shell" ]]; then
+    warn "login shell is $shell, not zsh (run: chsh -s \"\$(command -v zsh)\")"
+  fi
+
+  if [[ -r "$HOME/.oh-my-zsh/oh-my-zsh.sh" ]]; then
+    for plugin in fzf-tab zsh-autosuggestions zsh-syntax-highlighting; do
+      [[ -d "$HOME/.oh-my-zsh/custom/plugins/$plugin" ]] || warn "zsh plugin missing: $plugin (run: dotfiles install --yes)"
+    done
+  else
+    warn "Oh My Zsh is not installed (run: dotfiles install --yes)"
+  fi
+
+  name="$(git config --global user.name 2>/dev/null || true)"
+  email="$(git config --global user.email 2>/dev/null || true)"
+  if [[ -n "$name" && -n "$email" ]]; then
+    ok "git identity: $name <$email>"
+  else
+    warn "git name or email is not set, so commits will fail (run: dotfiles onboard)"
+  fi
+
+  if command -v gh >/dev/null 2>&1; then
+    if gh auth status >/dev/null 2>&1; then
+      ok "GitHub: signed in"
+    else
+      warn "GitHub: not signed in (run: dotfiles onboard)"
+    fi
+  fi
+
+  if [[ -e "$secrets" ]]; then
+    mode="$(file_mode "$secrets")"
+    if [[ "$mode" == "600" || "$mode" == "400" ]]; then
+      ok "API key file is private: $secrets"
+    else
+      warn "API key file is readable by others (run: chmod 600 $secrets)"
+    fi
+  fi
+
+  if command -v zsh >/dev/null 2>&1; then
+    echo
+    zsh -i -c 'ai-doctor' 2>/dev/null || true
+  fi
+  return "$DOCTOR_STATUS"
 }
 
 cmd="${1:-help}"
@@ -68,27 +248,14 @@ case "$cmd" in
         git -C "$dir" pull --ff-only --quiet || echo "[warn] could not update $dir"
       fi
     done
+    # New versions can change their shell integration; rebuild it in the next shell.
+    rm -rf "${XDG_CACHE_HOME:-$HOME/.cache}/dotfiles/init"
+    ;;
+  onboard)
+    onboard
     ;;
   doctor)
-    status=0
-    echo "dotfiles: $REPO"
-    if [[ -r "$STATE_DIR/selected-tools" ]]; then
-      echo "selected: $(tr '\n' ' ' < "$STATE_DIR/selected-tools")"
-    fi
-    if [[ ! -x "$MISE" ]]; then
-      echo "mise: MISSING (run: dotfiles install)"
-      exit 1
-    fi
-    missing="$(cd "$HOME"; "$MISE" ls --missing 2>/dev/null)" || missing=""
-    if [[ -n "$missing" ]]; then
-      echo "missing tools (run: dotfiles install --yes):"
-      echo "$missing"
-      status=1
-    else
-      echo "mise: all selected tools installed"
-    fi
-    zsh -i -c 'ai-doctor' 2>/dev/null || true
-    exit "$status"
+    doctor
     ;;
   list)
     require_repo

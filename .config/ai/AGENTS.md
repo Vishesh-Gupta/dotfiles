@@ -17,4 +17,5 @@ instruction files take precedence over this one.
 
 - Tools are managed by mise (`~/.config/mise/config.toml`); per-project versions come from `mise.toml`, `.nvmrc`, `.python-version`, `.go-version`.
 - Prefer `rg` over `grep`, `fd` over `find`, `uv` for Python packages, and `gh` for GitHub.
+- For searching or rewriting code by structure, not text, use `ast-grep` when it is installed.
 - Git: commit only when asked; never commit directly to `main`.

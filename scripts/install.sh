@@ -25,6 +25,8 @@ INSTALL_PACKAGES=1
 INTERACTIVE=1
 # Steps that failed but did not stop the rest of the install.
 FAILED=()
+# Every path in $HOME this run links or copies; `dotfiles doctor` checks them.
+MANAGED=()
 SELECT_ALL=0
 TOOLS_ARG=""
 LIST_ONLY=0
@@ -173,7 +175,7 @@ load_catalog() {
     [[ -z "${line//[[:space:]]/}" || "$line" == \#* ]] && continue
     IFS='|' read -r id section label default kind spec <<<"$line"
     kind="$(trim "$kind")"
-    if [[ "$kind" == "brew-cask" ]] && [[ "$PLATFORM" != "macos" ]]; then
+    if [[ "$kind" == "brew-cask" || "$kind" == "macos-script" ]] && [[ "$PLATFORM" != "macos" ]]; then
       continue
     fi
     T_ID+=("$(trim "$id")")
@@ -455,8 +457,13 @@ install_system_packages() {
         return 0
       fi
       echo "[apt] install ${missing[*]}"
-      as_root apt-get update
-      as_root env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends "${missing[@]}"
+      # --force-confold: keep existing files such as a site-wide /etc/zsh/zshrc;
+      # without it dpkg stops to ask, even with a noninteractive frontend.
+      if ! { as_root apt-get update \
+        && as_root env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+          -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold "${missing[@]}"; }; then
+        FAILED+=("apt packages: ${missing[*]}")
+      fi
       ;;
     *)
       echo "[skip] system packages: unsupported platform"
@@ -480,6 +487,18 @@ install_casks() {
       echo "[install] app: $cask"
       run_cmd brew install --cask "$cask" || FAILED+=("app: $cask")
     fi
+  done
+}
+
+# macOS-only setup scripts from this repo (e.g. system settings).
+run_macos_scripts() {
+  local i
+  for i in "${!T_ID[@]}"; do
+    if (( ! T_ON[i] )) || [[ "${T_KIND[$i]}" != "macos-script" ]]; then
+      continue
+    fi
+    echo "[run] ${T_LABEL[$i]}: ${T_SPEC[$i]}"
+    run_cmd bash "$REPO_ROOT/${T_SPEC[$i]}" || FAILED+=("${T_LABEL[$i]}")
   done
 }
 
@@ -664,6 +683,7 @@ copy_item() {
 sync_item() {
   local src="$1"
   local dst="$2"
+  MANAGED+=("$dst")
   backup_existing "$src" "$dst"
   if [[ "$INSTALL_MODE" == "copy" ]]; then
     copy_item "$src" "$dst"
@@ -702,6 +722,7 @@ sync_dotfiles() {
   if (( ! DRY_RUN )); then
     mkdir -p "$STATE_DIR"
     echo "$REPO_ROOT" > "$STATE_DIR/repo"
+    printf '%s\n' "${MANAGED[@]}" > "$STATE_DIR/managed-files"
   fi
 }
 
@@ -773,6 +794,7 @@ if (( INSTALL_PACKAGES )); then
   ensure_mise
   install_mise_tools
   install_casks
+  run_macos_scripts
 
   clone_if_missing "https://github.com/ohmyzsh/ohmyzsh.git" "$HOME/.oh-my-zsh"
   clone_if_missing "https://github.com/Aloxaf/fzf-tab.git" "$HOME/.oh-my-zsh/custom/plugins/fzf-tab"
@@ -793,6 +815,15 @@ if (( SELF_DESTRUCT )); then
   echo "[cleanup] removed repo: $REPO_ROOT"
 fi
 
+# Cached shell integrations (see _cached_init in .zshrc.d/env.zsh) may now be stale.
+run_cmd rm -rf "${XDG_CACHE_HOME:-$HOME/.cache}/dotfiles/init"
+
+# First-run questions (git name and email, GitHub sign-in), only when someone
+# is at the keyboard. It asks nothing once those are set.
+if (( INSTALL_PACKAGES && INTERACTIVE && ! DRY_RUN && ! SELF_DESTRUCT )) && have_tty; then
+  bash "$REPO_ROOT/bin/dotfiles" onboard || true
+fi
+
 echo ""
 if (( ${#FAILED[@]} )); then
   echo "Setup finished with errors in:"
@@ -807,3 +838,4 @@ else
 fi
 echo "Open a new terminal (or run: exec zsh) to load the new config."
 echo "Next: sign in to your AI tools (claude, codex, gemini, ...) and run: dotfiles doctor"
+echo "Git name, email or GitHub sign-in still missing? Run: dotfiles onboard"

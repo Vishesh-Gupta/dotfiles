@@ -33,6 +33,7 @@ echo "Running dotfiles script tests..."
 bash -n "$REPO_ROOT/scripts/install.sh"
 bash -n "$REPO_ROOT/scripts/bootstrap.sh"
 bash -n "$REPO_ROOT/scripts/security-scan.sh"
+bash -n "$REPO_ROOT/scripts/macos-defaults.sh"
 bash -n "$REPO_ROOT/bin/dotfiles"
 pass "script syntax checks"
 
@@ -67,6 +68,7 @@ generated_mise_config() {
 
 list_out="$(DOTFILES_SKIP_OS_CHECK=1 bash "$REPO_ROOT/scripts/install.sh" --list)"
 assert_contains "$list_out" "claude" "catalog lists claude"
+[[ "$list_out" != *"macos-defaults"* && "$list_out" != *"Ghostty"* ]] || fail "macOS-only entries must be hidden on other platforms"
 pass "tool catalog lists"
 
 for flags in "--yes" "--all" "--tools gemini,aider,llm,python"; do
@@ -128,7 +130,9 @@ pass "bootstrap dry-run behavior"
 # Without git, bootstrap falls back to a tarball (curl or wget).
 nogit_bin="$(mktemp -d "${TMPDIR:-/tmp}/dotfiles-test-bin.XXXXXX")"
 for tool in bash curl mktemp dirname cat rm; do
-  ln -s "$(command -v "$tool")" "$nogit_bin/$tool"
+  # Look in the system directories first: a wrapper earlier on PATH (an rm
+  # guard, a shim) may need other commands that this stripped PATH lacks.
+  ln -s "$(PATH="/usr/bin:/bin:$PATH" command -v "$tool")" "$nogit_bin/$tool"
 done
 bootstrap_nogit_out="$(HOME="$tmp_home" PATH="$nogit_bin" bash "$REPO_ROOT/scripts/bootstrap.sh" --dry-run)"
 assert_contains "$bootstrap_nogit_out" "archive/main.tar.gz" "bootstrap downloads a tarball without git"
@@ -179,6 +183,7 @@ HOME="$link_home" DOTFILES_SKIP_OS_CHECK=1 bash "$REPO_ROOT/scripts/install.sh" 
 [[ "$(readlink "$link_home/.zshrc")" == "$REPO_ROOT/.zshrc" ]] || fail ".zshrc should link to the repo"
 [[ "$(readlink "$link_home/.zshrc.d")" == "$REPO_ROOT/.zshrc.d" ]] || fail ".zshrc.d should link to the repo, not inside an existing dir"
 [[ "$(readlink "$link_home/.bash_profile")" == "$REPO_ROOT/.bash_profile" ]] || fail ".bash_profile should be linked"
+grep -qx "$link_home/.zshrc" "$link_home/.config/dotfiles/managed-files" || fail "managed files should be recorded for doctor"
 for cfg in .config/starship.toml .config/git/config .config/git/ignore \
            .config/ghostty/config .config/zellij/config.kdl \
            .claude/CLAUDE.md .codex/AGENTS.md .gemini/GEMINI.md .config/opencode/AGENTS.md; do
@@ -199,6 +204,64 @@ git config --file "$REPO_ROOT/.config/git/config" user.email >/dev/null \
   && fail "git config --global must not write into the repo's .config/git/config"
 pass "git config --global stays out of the repo"
 
+# doctor: warnings keep exit code 0, a broken link is a failure. mise is not
+# installed in this temp HOME, so point doctor at a stand-in.
+fake_bin="$(mktemp -d "${TMPDIR:-/tmp}/dotfiles-test-fake.XXXXXX")"
+# shellcheck disable=SC2016  # expanded by the stand-in, not here
+printf '%s\n' '#!/bin/sh' 'if [ -n "${FAKE_MISE_WARN:-}" ]; then echo "mise WARN  cannot resolve demo@latest" >&2; fi' > "$fake_bin/mise"
+chmod +x "$fake_bin/mise"
+doctor() {
+  env -u XDG_CONFIG_HOME HOME="$link_home" PATH="$fake_bin:$PATH" bash "$REPO_ROOT/bin/dotfiles" doctor 2>&1
+}
+doctor_out="$(doctor)" || fail "doctor should pass on a fresh link install:
+$doctor_out"
+assert_contains "$doctor_out" "[ok]   config files are in place" "doctor checks linked files"
+assert_contains "$doctor_out" "[warn] git name or email is not set" "doctor warns about a missing git name"
+env -u XDG_CONFIG_HOME HOME="$link_home" git config --global user.name "Test User"
+assert_contains "$(doctor)" "[ok]   git identity: Test User <test@example.com>" "doctor reports the git identity"
+set +e
+doctor_out="$(FAKE_MISE_WARN=1 doctor)"
+doctor_status=$?
+set -e
+[[ $doctor_status -ne 0 ]] || fail "doctor should fail when mise cannot check a tool"
+assert_contains "$doctor_out" "cannot resolve demo@latest" "doctor shows mise's warning"
+chmod 644 "$link_home/.config/ai/secrets.env"
+assert_contains "$(doctor)" "[warn] API key file is readable by others" "doctor checks the API key file mode"
+chmod 600 "$link_home/.config/ai/secrets.env"
+rm "$link_home/.config/starship.toml"
+ln -s "$link_home/does-not-exist" "$link_home/.config/starship.toml"
+set +e
+doctor_out="$(doctor)"
+doctor_status=$?
+set -e
+[[ $doctor_status -ne 0 ]] || fail "doctor should fail on a broken link"
+assert_contains "$doctor_out" "[fail] missing or broken link: $link_home/.config/starship.toml" "doctor names the broken link"
+ln -sfn "$REPO_ROOT/.config/starship.toml" "$link_home/.config/starship.toml"
+rm -rf "$fake_bin"
+pass "doctor checks files, git identity and key file"
+
+# onboard without a terminal must not hang or fail; it prints what to run.
+if onboard_out="$(env -u XDG_CONFIG_HOME HOME="$tmp_home" setsid bash "$REPO_ROOT/bin/dotfiles" onboard 2>&1 </dev/null)"; then
+  assert_contains "$onboard_out" "git config --global user.name" "onboard prints manual steps without a terminal"
+  pass "onboard without a terminal"
+else
+  echo "[skip] onboard without a terminal (needs setsid)"
+fi
+
+# With a terminal it asks for the missing name and email (and no more once set).
+if script -qec true /dev/null >/dev/null 2>&1; then
+  onboard_home="$(mktemp -d "${TMPDIR:-/tmp}/dotfiles-test-onboard.XXXXXX")"
+  touch "$onboard_home/.gitconfig"
+  { sleep 1; printf 'Ada Lovelace\r'; sleep 0.5; printf 'ada@example.com\r'; sleep 0.5; printf 'n\r'; sleep 1; } \
+    | env -u XDG_CONFIG_HOME HOME="$onboard_home" script -qec "bash '$REPO_ROOT/bin/dotfiles' onboard" /dev/null >/dev/null 2>&1
+  [[ "$(git config --file "$onboard_home/.gitconfig" user.name)" == "Ada Lovelace" ]] || fail "onboard should save the git name"
+  [[ "$(git config --file "$onboard_home/.gitconfig" user.email)" == "ada@example.com" ]] || fail "onboard should save the git email"
+  rm -rf "$onboard_home"
+  pass "onboard asks for the git identity"
+else
+  echo "[skip] onboard prompt test (needs util-linux script)"
+fi
+
 sleep 1
 HOME="$link_home" DOTFILES_SKIP_OS_CHECK=1 bash "$REPO_ROOT/scripts/install.sh" --link --no-packages >/dev/null
 backups=("$link_home"/.dotfiles-backup/*)
@@ -213,6 +276,33 @@ pass "copy install replaces existing links"
 startup_err="$(cd "$link_home" && HOME="$link_home" TERM=xterm-256color zsh -i -c exit 2>&1 >/dev/null)" || fail "zsh startup exited non-zero: $startup_err"
 [[ -z "$startup_err" ]] || fail "zsh startup printed errors: $startup_err"
 pass "zsh starts cleanly"
+
+# _cached_init: runs the tool once, reuses the file, and rebuilds it when the tool changes.
+cache_home="$(mktemp -d "${TMPDIR:-/tmp}/dotfiles-test-cache.XXXXXX")"
+mkdir -p "$cache_home/bin"
+cat > "$cache_home/bin/demo-tool" <<'TOOL'
+#!/bin/sh
+echo run >> "$HOME/runs"
+echo "DEMO_INIT=${DEMO_VALUE:-one}"
+TOOL
+chmod +x "$cache_home/bin/demo-tool"
+cached_init() {
+  env -u XDG_CACHE_HOME HOME="$cache_home" PATH="$cache_home/bin:$PATH" "$@" \
+    zsh -fc "source '$REPO_ROOT/.zshrc.d/env.zsh'; _cached_init demo demo-tool init; print -r -- \$DEMO_INIT"
+}
+[[ "$(cached_init)" == "one" && "$(cached_init)" == "one" ]] || fail "_cached_init should load the tool's init output"
+[[ "$(wc -l < "$cache_home/runs" | tr -d ' ')" == "1" ]] || fail "_cached_init should run the tool only once"
+sleep 1
+touch "$cache_home/bin/demo-tool"
+[[ "$(cached_init DEMO_VALUE=two)" == "two" ]] || fail "_cached_init should rebuild when the tool is newer than the cache"
+# A cache directory that cannot be written falls back to running the tool.
+rm -rf "$cache_home/.cache"
+: > "$cache_home/.cache"
+cache_err="$(cached_init DEMO_VALUE=three 2>&1 >/dev/null)"
+[[ -z "$cache_err" ]] || fail "_cached_init should stay quiet without a writable cache: $cache_err"
+[[ "$(cached_init DEMO_VALUE=three)" == "three" ]] || fail "_cached_init should still work without a writable cache"
+rm -rf "$cache_home"
+pass "shell init cache"
 
 # CI runners ship world-writable completion dirs, and Ubuntu's /etc/zsh/zshrc
 # runs its own compinit unless ~/.zshenv sets skip_global_compinit. Mimic that

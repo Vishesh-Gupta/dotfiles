@@ -37,7 +37,7 @@ Languages
   ...
 ```
 
-Press Enter and it installs everything you ticked, then sets zsh as your shell. Open a new terminal, sign in to your AI tools, and run `dotfiles doctor`.
+Press Enter and it installs everything you ticked, sets zsh as your shell, then asks for your git name and email and offers to sign you in to GitHub (only what is still missing). Open a new terminal, sign in to your AI tools, and run `dotfiles doctor`.
 
 Skip the menu with installer options after `bash -s --`:
 
@@ -57,7 +57,8 @@ After setup, manage the machine like Homebrew:
 | `dotfiles install` | Open the menu again to add or remove tools |
 | `dotfiles update` | Pull the latest dotfiles and re-apply your selection |
 | `dotfiles upgrade` | Upgrade every tool, AI agent and zsh plugin (`mise upgrade`, `rustup update`, Oh My Zsh and plugins) |
-| `dotfiles doctor` | Check that everything you selected is installed |
+| `dotfiles onboard` | Set your git name and email and sign in to GitHub (`gh auth login`, which can also create and upload an SSH key). Asks only what is missing; runs by itself at the end of a menu install |
+| `dotfiles doctor` | Check tools, linked config files, login shell, git identity, GitHub sign-in and that the API key file is private. `[warn]` lines are advice; a `[fail]` line makes it exit 1 |
 | `dotfiles list` | Show the tool catalog |
 | `dotfiles dir` | Print where the dotfiles live (`~/.dotfiles`) |
 
@@ -68,11 +69,22 @@ After setup, manage the machine like Homebrew:
 | Base system | Command Line Tools (git) | apt: `zsh`, `git`, `curl`, `build-essential`, ... (sudo only if not root) |
 | CLI tools, runtimes (incl. Rust via rustup), AI agents | **mise** | **mise** (same versions) |
 | Desktop apps | Homebrew casks (only if you pick one) | n/a |
+| System settings | [`scripts/macos-defaults.sh`](scripts/macos-defaults.sh) (only if you tick it) | n/a |
 
 - **[`tools.conf`](tools.conf)** is the catalog behind the menu. Each line is a tool id, section, label, default (`core`/`on`/`off`) and how to install it. To add a tool, add a line, then run `dotfiles install`.
 - The installer turns your selection into `~/.config/mise/config.toml`, and mise installs prebuilt binaries into `~/.local/share/mise` without sudo.
 - Your selection is saved in `~/.config/dotfiles/selected-tools`, so the menu starts from your last choice and `dotfiles update` re-applies it.
 - Existing dotfiles that differ from the repo are moved to `~/.dotfiles-backup/<timestamp>/` before being replaced.
+
+### macOS settings
+
+Tick **macOS settings** in the menu (off by default) to apply these. Re-running changes nothing that is already set, and each change prints the previous value.
+
+- **Keyboard:** fast key repeat (after you log out and back in); holding a key repeats it.
+- **Typing:** no autocorrect, auto-capitalisation, smart quotes, smart dashes or double-space period.
+- **Finder:** hidden files, file extensions, path bar and status bar shown; folders first; search the current folder; no extension-change warning; no `.DS_Store` on network and USB drives.
+- **Dock:** auto-hide, no recent apps, Spaces keep their order.
+- **Screenshots:** saved to `~/Screenshots`.
 
 ## AI setup
 
@@ -85,6 +97,9 @@ After setup, manage the machine like Homebrew:
 ## Shell
 
 - **Always installed:** zsh with Oh My Zsh, fzf-tab, autosuggestions and syntax highlighting, plus Starship, fzf, fd, ripgrep, bat, eza, zoxide and delta.
+- **Editor:** Neovim is ticked by default and becomes `$EDITOR` (then vim, then vi), so `git commit` has an editor even on a bare server.
+- **Fast start:** the shell setup printed by starship, zoxide, fzf and direnv is cached in `~/.cache/dotfiles/init` and rebuilt when a tool changes. Delete that directory if a tool's key bindings or prompt ever look stale.
+- **Completion:** `dotfiles <Tab>` completes its commands and options.
 - **fzf:** `Ctrl-T` finds files (with a `bat` preview), `Alt-C` jumps to a directory (with an `eza` tree preview), `Ctrl-R` searches history, and `**<Tab>` gives fuzzy path completion.
 - **eza:** `ls`, `la`, `ll` (git status, relative times), `lt` (tree).
 - **zoxide:** `cd` learns your directories; `cd foo` jumps to the best match.
@@ -98,6 +113,7 @@ After setup, manage the machine like Homebrew:
 
 - `scripts/bootstrap.sh`: the one-liner entrypoint (curl or wget, then git clone or tarball)
 - `scripts/install.sh`: menu and installer (works with macOS's built-in bash 3.2)
+- `scripts/macos-defaults.sh`: optional macOS system settings
 - `tools.conf`: tool catalog
 - `bin/dotfiles`: the `dotfiles` command
 - `.zshrc`, `.zshrc.d/*.zsh`: zsh config split by concern
@@ -107,7 +123,7 @@ After setup, manage the machine like Homebrew:
 ## Testing
 
 ```sh
-./scripts/test.sh          # catalog, generated config, menu (via a pty), bootstrap, installs into a temp $HOME
+./scripts/test.sh          # catalog, generated config, menu (via a pty), bootstrap, installs into a temp $HOME, doctor, onboard
 ./scripts/security-scan.sh # shellcheck + advisory scan for risky shell patterns
 ```
 
@@ -119,7 +135,7 @@ After setup, manage the machine like Homebrew:
 | --- | --- |
 | `lint` | jactionlint for workflows, shellcheck and the risky-pattern scan |
 | `test` | `scripts/test.sh` on Ubuntu and on macOS with the system bash 3.2 |
-| `full-install` | the real installer on macOS, Ubuntu (`--all`) and a root Debian container, run twice, then every tool checked from zsh and login bash |
+| `full-install` | the real installer on macOS, Ubuntu (`--all`) and a root Debian container, run twice, then every tool checked from zsh and login bash; on macOS also the settings script |
 | `bootstrap` | the documented `wget \| bash` one-liner against the branch |
 
 Actions are pinned to commit SHAs. [Dependabot](.github/dependabot.yml) proposes updates weekly, grouped into one PR, after a 7-day cooldown. CLI tools and AI agents track `latest` through mise instead, so the weekly CI run is what catches an upstream release that breaks the setup.
