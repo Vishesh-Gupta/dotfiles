@@ -86,7 +86,7 @@ jobs:
         include:
           - name: macos
             runs-on: macos-latest
-            install: /bin/bash ./scripts/install.sh --yes
+            install: /bin/bash ./scripts/install.sh --recommended
           - name: ubuntu
             runs-on: ubuntu-latest
             install: bash ./scripts/install.sh --all
@@ -124,7 +124,7 @@ jobs:
               || { echo "missing tools in: $shell"; exit 1; }
           done
 
-      # Not part of --yes (it is off by default), so run it here on a real Mac.
+      # Not in the recommended set, so run it here on a real Mac.
       - name: macOS settings script
         if: runner.os == 'macOS'
         run: |
@@ -149,7 +149,7 @@ jobs:
     steps:
       - name: Bootstrap with wget
         shell: bash
-        run: wget -qO- "https://raw.githubusercontent.com/${DOTFILES_REPO}/${DOTFILES_REF}/scripts/bootstrap.sh" | bash -s -- --yes
+        run: wget -qO- "https://raw.githubusercontent.com/${DOTFILES_REPO}/${DOTFILES_REF}/scripts/bootstrap.sh" | bash -s -- --recommended
 
       - name: Verify
         run: |

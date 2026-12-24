@@ -75,14 +75,14 @@ else
 fi
 pass "tool catalog lists"
 
-for flags in "--yes" "--all" "--tools gemini,aider,llm,python"; do
+for flags in "--recommended" "--all" "--tools gemini,aider,llm,python"; do
   # shellcheck disable=SC2086  # flags are intentionally split
   generated_mise_config $flags >/dev/null
 done
 pass "generated mise config is valid TOML for every selection"
 
 keys="$(generated_mise_config --tools claude,gemini)"
-assert_contains "$keys" " fzf " "core tools are always installed"
+[[ "$keys" != *" fzf "* ]] || fail "nothing but the selection should be installed"
 assert_contains "$keys" " claude " "selected agent is installed"
 assert_contains "$keys" " node " "npm-based agent pulls in node"
 [[ "$keys" != *" codex "* ]] || fail "unselected agent should not be installed"
@@ -92,6 +92,29 @@ pass "tool selection drives mise config"
 keys="$(generated_mise_config --all)"
 [[ "$keys" == *" ripgrep "*" cursor-agent "* ]] || fail "AI agents must come after core tools"
 pass "AI agents listed after core tools"
+
+# Nothing is installed unless chosen: no selection means no tools, no Oh My Zsh, no chsh.
+none_home="$(mktemp -d "${TMPDIR:-/tmp}/dotfiles-test-none.XXXXXX")"
+none_out="$(HOME="$none_home" DOTFILES_SKIP_OS_CHECK=1 bash "$REPO_ROOT/scripts/install.sh" --dry-run --yes)"
+assert_contains "$none_out" "[tools] nothing selected" "no selection by default"
+assert_contains "$none_out" "[skip] mise: no tools selected" "mise is not installed without a selection"
+[[ "$none_out" != *"ohmyzsh"* && "$none_out" != *"chsh"* && "$none_out" != *"mise.run"* ]] \
+  || fail "a run without a selection must not install anything"
+rec_out="$(HOME="$none_home" DOTFILES_SKIP_OS_CHECK=1 bash "$REPO_ROOT/scripts/install.sh" --dry-run --recommended)"
+assert_contains "$rec_out" "[tools] fzf, fd, ripgrep" "--recommended selects the recommended set"
+assert_contains "$rec_out" "ohmyzsh" "--recommended includes Oh My Zsh"
+[[ "$rec_out" != *"lazygit"* ]] || fail "--recommended must not select optional tools"
+# A selection saved before the shell tools became menu entries keeps them.
+mkdir -p "$none_home/.config/dotfiles"
+echo "claude" > "$none_home/.config/dotfiles/selected-tools"
+old_out="$(HOME="$none_home" DOTFILES_SKIP_OS_CHECK=1 bash "$REPO_ROOT/scripts/install.sh" --dry-run --yes)"
+assert_contains "$old_out" "fzf, fd, ripgrep" "older selections keep the former always-installed tools"
+: > "$none_home/.config/dotfiles/selection-v2"
+new_out="$(HOME="$none_home" DOTFILES_SKIP_OS_CHECK=1 bash "$REPO_ROOT/scripts/install.sh" --dry-run --yes)"
+assert_contains "$new_out" "[tools] claude" "a current selection is used as saved"
+[[ "$new_out" != *"fzf"* ]] || fail "a current selection must not gain tools"
+rm -rf "$none_home"
+pass "nothing is installed unless chosen"
 
 set +e
 unknown_out="$(DOTFILES_SKIP_OS_CHECK=1 bash "$REPO_ROOT/scripts/install.sh" --dry-run --tools nope 2>&1)"
@@ -164,12 +187,12 @@ pass "dotfiles command"
 # Drive the checkbox menu through a pseudo-terminal (util-linux `script` only).
 if script -qec true /dev/null >/dev/null 2>&1; then
   menu_out="$(
-    { sleep 1; printf '\033[B'; sleep 0.3; printf ' '; sleep 0.3; printf '\r'; sleep 2; } \
+    { sleep 1; printf 'r'; sleep 0.3; printf '\033[B'; sleep 0.3; printf ' '; sleep 0.3; printf '\r'; sleep 2; } \
       | HOME="$tmp_home" TERM=xterm-256color DOTFILES_SKIP_OS_CHECK=1 \
         script -qec "bash '$REPO_ROOT/scripts/install.sh' --dry-run" /dev/null 2>&1 | tr -d '\r'
   )"
   assert_contains "$menu_out" "Dotfiles setup: choose what to install" "menu renders"
-  [[ "$menu_out" == *"[tools] core, claude, gemini"* ]] || fail "menu toggle should untick codex"
+  [[ "$menu_out" == *"[tools] fzf, ripgrep, bat"* ]] || fail "menu: r ticks the recommended set, space unticks fd"
   pass "interactive menu toggles tools"
 else
   echo "[skip] interactive menu test (needs util-linux script)"
@@ -223,6 +246,10 @@ assert_contains "$doctor_out" "[ok]   config files are in place" "doctor checks 
 assert_contains "$doctor_out" "[warn] git name or email is not set" "doctor warns about a missing git name"
 env -u XDG_CONFIG_HOME HOME="$link_home" git config --global user.name "Test User"
 assert_contains "$(doctor)" "[ok]   git identity: Test User <test@example.com>" "doctor reports the git identity"
+assert_contains "$doctor_out" "[ok]   no command-line tools selected" "doctor accepts a setup without tools"
+# With a mise config, doctor asks mise.
+mkdir -p "$link_home/.config/mise"
+: > "$link_home/.config/mise/config.toml"
 set +e
 doctor_out="$(FAKE_MISE_WARN=1 doctor)"
 doctor_status=$?

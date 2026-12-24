@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/Vishesh-Gupta/dotfiles/actions/workflows/ci.yml/badge.svg)](https://github.com/Vishesh-Gupta/dotfiles/actions/workflows/ci.yml)
 
-One command to set up a new machine, **macOS or Debian/Ubuntu**. Pick your tools from a menu and get the same shell, CLI tools and AI agents everywhere, including servers and containers where you run as root.
+One command to set up a new machine, **macOS or Debian/Ubuntu**. Pick your tools from a menu (nothing is installed unless you tick it) and get the same shell, CLI tools and AI agents everywhere, including servers and containers where you run as root.
 
 ## Set up a new machine
 
@@ -20,30 +20,32 @@ This puts the dotfiles in `~/.dotfiles` and opens the tool menu:
 
 ```text
 Dotfiles setup: choose what to install
-↑/↓ move · space toggle · a all · n none · enter install · q quit
-Always installed: zsh config, Shell essentials
+↑/↓ move · space toggle · r recommended · a all · n none · enter install · q quit
+Only what you tick is installed. The zsh config files are always linked.
 
-AI agents
-> [x] Claude Code
-  [x] OpenAI Codex CLI
-  [x] Google Gemini CLI
-  [x] GitHub Copilot CLI
-  [ ] opencode
-  [ ] Cursor agent CLI
+Shell
+> [ ] fzf (fuzzy finder: Ctrl-T, Ctrl-R)
+  [ ] fd (find files)
+  [ ] ripgrep (search in files, rg)
   ...
-Languages
-  [x] Node.js (LTS)
-  [x] Python 3.15 + uv
+  [ ] Oh My Zsh + fzf-tab, suggestions, highlighting
+  [ ] Make zsh the login shell
+AI agents
+  [ ] Claude Code
+  [ ] OpenAI Codex CLI
   ...
 ```
 
-Press Enter and it installs everything you ticked, sets zsh as your shell, then asks for your git name and email and offers to sign you in to GitHub (only what is still missing). Open a new terminal, sign in to your AI tools, and run `dotfiles doctor`.
+Every box starts empty. Press `r` to tick the recommended set, then adjust. Later runs start from your last choice.
+
+Press Enter and it installs what you ticked, then asks for your git name and email and offers to sign you in to GitHub (only what is still missing). Open a new terminal, sign in to your AI tools, and run `dotfiles doctor`.
 
 Skip the menu with installer options after `bash -s --`:
 
 ```sh
 curl -fsSL .../bootstrap.sh | bash -s -- --all                  # everything
-curl -fsSL .../bootstrap.sh | bash -s -- --yes                  # defaults (or your last selection)
+curl -fsSL .../bootstrap.sh | bash -s -- --recommended          # the recommended set
+curl -fsSL .../bootstrap.sh | bash -s -- --yes                  # your last selection (nothing on a new machine)
 curl -fsSL .../bootstrap.sh | bash -s -- --tools claude,node,go # exactly these (see: dotfiles list)
 curl -fsSL .../bootstrap.sh | bash -s -- --dry-run              # preview only
 ```
@@ -66,19 +68,20 @@ After setup, manage the machine like Homebrew:
 
 | Layer | macOS | Debian / Ubuntu |
 | --- | --- | --- |
-| Base system | Command Line Tools (git) | apt: `zsh`, `git`, `curl`, `build-essential`, ... (sudo only if not root) |
+| Base system (needed by the dotfiles themselves) | Command Line Tools (git) | apt: `zsh`, `git`, `curl`, `unzip`, `ca-certificates`; `build-essential` and `python3` only if you pick a Node.js tool (sudo only if not root) |
 | CLI tools, runtimes (incl. Rust via rustup), AI agents | **mise** | **mise** (same versions) |
 | Desktop apps | Homebrew casks (only if you pick one) | n/a |
 | System settings | [`scripts/macos-defaults.sh`](scripts/macos-defaults.sh) (only if you tick it) | n/a |
 
-- **[`tools.conf`](tools.conf)** is the catalog behind the menu. Each line is a tool id, section, label, default (`core`/`on`/`off`) and how to install it. To add a tool, add a line, then run `dotfiles install`.
+- **Nothing is preinstalled.** With no selection the installer only links the config files; mise, Oh My Zsh and the login-shell change are installed only when you tick something that needs them.
+- **[`tools.conf`](tools.conf)** is the catalog behind the menu. Each line is a tool id, section, label, whether it is in the recommended set (`rec`/`off`) and how to install it. To add a tool, add a line, then run `dotfiles install`.
 - The installer turns your selection into `~/.config/mise/config.toml`, and mise installs prebuilt binaries into `~/.local/share/mise` without sudo.
 - Your selection is saved in `~/.config/dotfiles/selected-tools`, so the menu starts from your last choice and `dotfiles update` re-applies it.
 - Existing dotfiles that differ from the repo are moved to `~/.dotfiles-backup/<timestamp>/` before being replaced.
 
 ### macOS settings
 
-Tick **macOS settings** in the menu (off by default) to apply these. Re-running changes nothing that is already set, and each change prints the previous value.
+Tick **macOS settings** in the menu to apply these. Re-running changes nothing that is already set, and each change prints the previous value.
 
 - **Keyboard:** fast key repeat (after you log out and back in); holding a key repeats it.
 - **Typing:** no autocorrect, auto-capitalisation, smart quotes, smart dashes or double-space period.
@@ -88,16 +91,17 @@ Tick **macOS settings** in the menu (off by default) to apply these. Re-running 
 
 ## What's in the menu
 
-Run `dotfiles list` for the full catalog. Entries marked **on** are ticked by default; everything else is one keypress away.
+Run `dotfiles list` for the full catalog. Entries marked **rec** are the recommended set (`r` in the menu, or `--recommended`); nothing is ticked for you.
 
 | Section | Tools |
 | --- | --- |
-| AI agents | Claude Code, Codex, Gemini CLI, Copilot CLI (**on**); opencode, Cursor agent, Crush, `llm`, aider, Ollama |
-| Languages | Node.js LTS, Python + uv + ruff, Rust (**on**); pnpm, Bun, Deno, Go |
-| Git | GitHub CLI (**on**); lazygit, Jujutsu (`jj`), difftastic (`git dft`), gitleaks, prek |
-| Utilities | Neovim, ast-grep, jq + yq, Zellij, bottom, glow, tealdeer (**on**); yazi (`y`), atuin, sd + xh, watchexec, fastfetch, age + sops, just, direnv, dust + duf, hyperfine, shellcheck + shfmt + actionlint |
+| Shell | fzf, fd, ripgrep, bat, eza, zoxide, Starship, delta, Oh My Zsh with fzf-tab, autosuggestions and syntax highlighting, zsh as login shell (**rec**, each its own checkbox) |
+| AI agents | Claude Code, Codex, Gemini CLI, Copilot CLI (**rec**); opencode, Cursor agent, Crush, `llm`, aider, Ollama |
+| Languages | Node.js LTS, Python + uv + ruff, Rust (**rec**); pnpm, Bun, Deno, Go |
+| Git | GitHub CLI (**rec**); lazygit, Jujutsu (`jj`), difftastic (`git dft`), gitleaks, prek |
+| Utilities | Neovim, ast-grep, jq + yq, Zellij, bottom, glow, tealdeer (**rec**); yazi (`y`), atuin, sd + xh, watchexec, fastfetch, age + sops, just, direnv, dust + duf, hyperfine, shellcheck + shfmt + actionlint |
 | Cloud | Terraform, kubectl + helm + k9s, AWS CLI, lazydocker + dive |
-| Apps (macOS) | Ghostty, JetBrains Mono Nerd Font (**on**); Claude, ChatGPT, Cursor, VS Code, Zed, OrbStack, Raycast, Rectangle |
+| Apps (macOS) | Ghostty, JetBrains Mono Nerd Font (**rec**); Claude, ChatGPT, Cursor, VS Code, Zed, OrbStack, Raycast, Rectangle |
 | System (macOS) | macOS settings (see below) |
 
 ## AI setup
@@ -110,8 +114,8 @@ Run `dotfiles list` for the full catalog. Entries marked **on** are ticked by de
 
 ## Shell
 
-- **Always installed:** zsh with Oh My Zsh, fzf-tab, autosuggestions and syntax highlighting, plus Starship, fzf, fd, ripgrep, bat, eza, zoxide and delta.
-- **Editor:** Neovim is ticked by default and becomes `$EDITOR` (then vim, then vi), so `git commit` has an editor even on a bare server.
+- **Always linked:** the zsh, bash and git config files. Each feature below switches on only when its tool is installed, so an untouched menu leaves you with plain zsh plus aliases, history settings and completion.
+- **Editor:** Neovim, if ticked, becomes `$EDITOR` (then vim, then vi).
 - **Fast start:** the shell setup printed by starship, zoxide, fzf and direnv is cached in `~/.cache/dotfiles/init` and rebuilt when a tool changes. Delete that directory if a tool's key bindings or prompt ever look stale.
 - **Completion:** `dotfiles <Tab>` completes its commands and options.
 - **fzf:** `Ctrl-T` finds files (with a `bat` preview), `Alt-C` jumps to a directory (with an `eza` tree preview), `Ctrl-R` searches history, and `**<Tab>` gives fuzzy path completion.

@@ -132,7 +132,7 @@ file_mode() {
 }
 
 doctor() {
-  local missing problems path broken=0 shell mode name email plugin secrets="$HOME/.config/ai/secrets.env"
+  local selected missing problems path broken=0 shell mode name email plugin secrets="$HOME/.config/ai/secrets.env"
 
   if [[ -f "$REPO/scripts/install.sh" ]]; then
     ok "dotfiles checkout: $REPO"
@@ -143,7 +143,13 @@ doctor() {
     echo "       selected: $(tr '\n' ' ' < "$STATE_DIR/selected-tools")"
   fi
 
-  if [[ ! -x "$MISE" ]]; then
+  selected=" "
+  if [[ -r "$STATE_DIR/selected-tools" ]]; then
+    selected=" $(tr '\n' ' ' < "$STATE_DIR/selected-tools") "
+  fi
+  if [[ ! -e "$HOME/.config/mise/config.toml" ]]; then
+    ok "no command-line tools selected (pick some with: dotfiles install)"
+  elif [[ ! -x "$MISE" ]]; then
     bad "mise is not installed (run: dotfiles install)"
   else
     # A tool whose version cannot be resolved is not listed as missing; mise
@@ -175,7 +181,7 @@ doctor() {
   shell="$(login_shell)"
   if [[ "$shell" == */zsh ]]; then
     ok "login shell: $shell"
-  elif [[ -n "$shell" ]]; then
+  elif [[ -n "$shell" && "$selected" == *" loginzsh "* ]]; then
     warn "login shell is $shell, not zsh (run: chsh -s \"\$(command -v zsh)\")"
   fi
 
@@ -183,7 +189,7 @@ doctor() {
     for plugin in fzf-tab zsh-autosuggestions zsh-syntax-highlighting; do
       [[ -d "$HOME/.oh-my-zsh/custom/plugins/$plugin" ]] || warn "zsh plugin missing: $plugin (run: dotfiles install --yes)"
     done
-  else
+  elif [[ "$selected" == *" omz "* ]]; then
     warn "Oh My Zsh is not installed (run: dotfiles install --yes)"
   fi
 

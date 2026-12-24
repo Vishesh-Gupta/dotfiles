@@ -28,29 +28,37 @@ FAILED=()
 # Every path in $HOME this run links or copies; `dotfiles doctor` checks them.
 MANAGED=()
 SELECT_ALL=0
+SELECT_RECOMMENDED=0
 TOOLS_ARG=""
 LIST_ONLY=0
 
+# What the dotfiles themselves need: zsh for the config, git and curl to fetch.
 APT_PACKAGES=(
-  build-essential  # native npm modules (e.g. gemini-cli's node-pty)
   ca-certificates
   curl
   git
-  python3          # node-gyp, for native npm modules
   unzip
   zsh
+)
+# Added only when a Node.js tool is selected: native npm modules (e.g.
+# gemini-cli's node-pty) are compiled with node-gyp.
+APT_BUILD_PACKAGES=(
+  build-essential
+  python3
 )
 
 usage() {
   cat <<'EOF'
 Usage: ./scripts/install.sh [options]
 
-Without options, shows a menu to pick tools (pre-ticked with your last choice).
+Without options, shows a menu to pick tools. Nothing is ticked the first time;
+later runs start from your last choice.
 
 Tool selection:
-  --yes             Skip the menu; reuse the last selection (or the defaults)
+  --yes             Skip the menu; reuse the last selection (nothing, if there is none)
+  --recommended     Skip the menu; install the recommended set (marked "rec" in --list)
   --all             Skip the menu; install everything in tools.conf
-  --tools a,b,c     Skip the menu; install exactly these tool ids (core is always added)
+  --tools a,b,c     Skip the menu; install exactly these tool ids
   --list            Show the tool catalog and exit
 
 Install options:
@@ -72,6 +80,7 @@ while (( $# > 0 )); do
     --dry-run) DRY_RUN=1 ;;
     --yes|-y) INTERACTIVE=0 ;;
     --all) INTERACTIVE=0; SELECT_ALL=1 ;;
+    --recommended) INTERACTIVE=0; SELECT_RECOMMENDED=1 ;;
     --tools)
       [[ $# -ge 2 ]] || { echo "--tools needs a comma-separated list of ids"; exit 1; }
       INTERACTIVE=0
@@ -178,6 +187,10 @@ load_catalog() {
     if [[ "$kind" == "brew-cask" || "$kind" == "macos-script" ]] && [[ "$PLATFORM" != "macos" ]]; then
       continue
     fi
+    # macOS already uses zsh as the login shell.
+    if [[ "$kind" == "builtin" && "$(trim "$spec")" == "login-shell" ]] && [[ "$PLATFORM" == "macos" ]]; then
+      continue
+    fi
     T_ID+=("$(trim "$id")")
     T_SECTION+=("$(trim "$section")")
     T_LABEL+=("$(trim "$label")")
@@ -199,13 +212,11 @@ tool_index() {
   return 1
 }
 
-# Tick only core tools plus the given ids (comma or whitespace separated).
+# Tick exactly the given ids (comma or whitespace separated).
 # Unknown ids are an error unless the second argument is 0.
 select_ids() {
   local i id idx
-  for i in "${!T_ID[@]}"; do
-    if [[ "${T_DEFAULT[$i]}" == "core" ]]; then T_ON[i]=1; else T_ON[i]=0; fi
-  done
+  for i in "${!T_ID[@]}"; do T_ON[i]=0; done
   for id in ${1//,/ }; do
     if idx="$(tool_index "$id")"; then
       T_ON[idx]=1
@@ -216,33 +227,33 @@ select_ids() {
   done
 }
 
-init_selection() {
+select_recommended() {
   local i
+  for i in "${!T_ID[@]}"; do
+    [[ "${T_DEFAULT[$i]}" == "rec" ]] && T_ON[i]=1
+  done
+  return 0
+}
+
+# Ids that used to be installed without asking. Selections saved before they
+# became menu entries keep them, so an update does not drop those tools.
+FORMER_CORE="fzf fd ripgrep bat eza zoxide starship delta omz loginzsh"
+
+init_selection() {
+  local i saved
   if [[ -n "$TOOLS_ARG" ]]; then
     select_ids "$TOOLS_ARG"
   elif (( SELECT_ALL )); then
     for i in "${!T_ID[@]}"; do T_ON[i]=1; done
+  elif (( SELECT_RECOMMENDED )); then
+    select_recommended
   elif [[ -r "$SELECTION_FILE" ]]; then
+    saved="$(tr '\n' ' ' < "$SELECTION_FILE")"
+    [[ -e "$STATE_DIR/selection-v2" ]] || saved+=" $FORMER_CORE"
     # Ids that no longer exist in the catalog (or on this platform) are ignored.
-    select_ids "$(tr '\n' ' ' < "$SELECTION_FILE")" 0
-  else
-    for i in "${!T_ID[@]}"; do
-      case "${T_DEFAULT[$i]}" in
-        core|on) T_ON[i]=1 ;;
-        *) T_ON[i]=0 ;;
-      esac
-    done
+    select_ids "$saved" 0
   fi
-}
-
-core_labels() {
-  local i out=""
-  for i in "${!T_ID[@]}"; do
-    if [[ "${T_DEFAULT[$i]}" == "core" ]]; then
-      out+="${out:+, }${T_LABEL[$i]}"
-    fi
-  done
-  printf '%s' "$out"
+  # Otherwise nothing is ticked: every tool is a choice.
 }
 
 list_catalog() {
@@ -269,7 +280,6 @@ restore_tty() {
 choose_tools() {
   local rows=() i prev="" cursor=-1
   for i in "${!T_ID[@]}"; do
-    [[ "${T_DEFAULT[$i]}" == "core" ]] && continue
     if [[ "${T_SECTION[$i]}" != "$prev" ]]; then
       prev="${T_SECTION[$i]}"
       rows+=("h:$prev")
@@ -287,8 +297,7 @@ choose_tools() {
   trap "restore_tty '$saved_stty'" EXIT
   trap 'exit 130' INT TERM
 
-  local height top=0 key rest row idx mark n r core
-  core="$(core_labels)"
+  local height top=0 key rest row idx mark n r
   n=${#rows[@]}
   while true; do
     height="$(stty size <&3 2>/dev/null | cut -d' ' -f1)"
@@ -302,8 +311,8 @@ choose_tools() {
     {
       printf '\033[H\033[2J'
       printf '\033[1mDotfiles setup: choose what to install\033[0m\n'
-      printf '\033[2m↑/↓ move · space toggle · a all · n none · enter install · q quit\033[0m\n'
-      printf '\033[2mAlways installed: zsh config, %s\033[0m\n\n' "$core"
+      printf '\033[2m↑/↓ move · space toggle · r recommended · a all · n none · enter install · q quit\033[0m\n'
+      printf '\033[2mOnly what you tick is installed. The zsh config files are always linked.\033[0m\n\n'
       for (( r = top; r < n && r < top + height; r++ )); do
         row="${rows[$r]}"
         if [[ "$row" == h:* ]]; then
@@ -344,10 +353,11 @@ choose_tools() {
       a)
         for i in "${!T_ID[@]}"; do T_ON[i]=1; done
         ;;
+      r)
+        select_recommended
+        ;;
       n)
-        for i in "${!T_ID[@]}"; do
-          [[ "${T_DEFAULT[$i]}" == "core" ]] || T_ON[i]=0
-        done
+        for i in "${!T_ID[@]}"; do T_ON[i]=0; done
         ;;
       ""|$'\n'|$'\r')
         break
@@ -364,6 +374,11 @@ choose_tools() {
   restore_tty "$saved_stty"
   exec 3>&-
   trap - EXIT INT TERM
+}
+
+is_selected() {
+  local idx
+  idx="$(tool_index "$1")" && (( T_ON[idx] ))
 }
 
 is_selected_kind() {
@@ -383,7 +398,7 @@ print_selection() {
       out+="${out:+, }${T_ID[$i]}"
     fi
   done
-  echo "[tools] $out"
+  echo "[tools] ${out:-nothing selected}"
 }
 
 save_selection() {
@@ -393,10 +408,11 @@ save_selection() {
   mkdir -p "$STATE_DIR"
   : > "$SELECTION_FILE"
   for i in "${!T_ID[@]}"; do
-    if (( T_ON[i] )) && [[ "${T_DEFAULT[$i]}" != "core" ]]; then
+    if (( T_ON[i] )); then
       echo "${T_ID[$i]}" >> "$SELECTION_FILE"
     fi
   done
+  : > "$STATE_DIR/selection-v2"
 }
 
 # ---------------------------------------------------------------------------
@@ -447,8 +463,11 @@ install_system_packages() {
       fi
       ;;
     debian)
-      local missing=() pkg
-      for pkg in "${APT_PACKAGES[@]}"; do
+      local missing=() pkg wanted=("${APT_PACKAGES[@]}")
+      if [[ "$(mise_tool_lines)" == *"node ="* ]]; then
+        wanted+=("${APT_BUILD_PACKAGES[@]}")
+      fi
+      for pkg in "${wanted[@]}"; do
         # Not `dpkg -s`: it succeeds for removed packages that left config files behind.
         [[ "$(dpkg-query -W -f='${db:Status-Status}' "$pkg" 2>/dev/null)" == "installed" ]] || missing+=("$pkg")
       done
@@ -596,6 +615,7 @@ install_mise_tools() {
 # macOS already defaults to zsh; Debian defaults to bash.
 ensure_zsh_login_shell() {
   [[ "$PLATFORM" == "debian" ]] || return 0
+  is_selected loginzsh || return 0
 
   local user zsh_path current
   user="$(id -un)"
@@ -790,16 +810,25 @@ fi
 sync_dotfiles
 
 if (( INSTALL_PACKAGES )); then
-  write_mise_config
-  ensure_mise
-  install_mise_tools
+  if is_selected_kind mise; then
+    write_mise_config
+    ensure_mise
+    install_mise_tools
+  elif [[ -e "$MISE_CONFIG" ]]; then
+    # Everything was unticked: keep the config in step, so mise stops offering the tools.
+    write_mise_config
+  else
+    echo "[skip] mise: no tools selected"
+  fi
   install_casks
   run_macos_scripts
 
-  clone_if_missing "https://github.com/ohmyzsh/ohmyzsh.git" "$HOME/.oh-my-zsh"
-  clone_if_missing "https://github.com/Aloxaf/fzf-tab.git" "$HOME/.oh-my-zsh/custom/plugins/fzf-tab"
-  clone_if_missing "https://github.com/zsh-users/zsh-autosuggestions.git" "$HOME/.oh-my-zsh/custom/plugins/zsh-autosuggestions"
-  clone_if_missing "https://github.com/zsh-users/zsh-syntax-highlighting.git" "$HOME/.oh-my-zsh/custom/plugins/zsh-syntax-highlighting"
+  if is_selected omz; then
+    clone_if_missing "https://github.com/ohmyzsh/ohmyzsh.git" "$HOME/.oh-my-zsh"
+    clone_if_missing "https://github.com/Aloxaf/fzf-tab.git" "$HOME/.oh-my-zsh/custom/plugins/fzf-tab"
+    clone_if_missing "https://github.com/zsh-users/zsh-autosuggestions.git" "$HOME/.oh-my-zsh/custom/plugins/zsh-autosuggestions"
+    clone_if_missing "https://github.com/zsh-users/zsh-syntax-highlighting.git" "$HOME/.oh-my-zsh/custom/plugins/zsh-syntax-highlighting"
+  fi
 
   ensure_zsh_login_shell
 fi
@@ -837,5 +866,5 @@ else
   echo "Setup complete."
 fi
 echo "Open a new terminal (or run: exec zsh) to load the new config."
-echo "Next: sign in to your AI tools (claude, codex, gemini, ...) and run: dotfiles doctor"
+echo "Next: sign in to any AI tools you picked and run: dotfiles doctor"
 echo "Git name, email or GitHub sign-in still missing? Run: dotfiles onboard"
