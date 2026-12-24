@@ -87,3 +87,16 @@ bench-shell() {
 
   hyperfine --warmup 2 --runs "$runs" 'zsh -i -c exit'
 }
+
+# yazi file manager; on quit, the shell moves to the directory you were in.
+if (( $+commands[yazi] )); then
+  y() {
+    local tmp cwd
+    tmp="$(mktemp -t yazi-cwd.XXXXXX)"
+    command yazi "$@" --cwd-file="$tmp"
+    cwd="$(<"$tmp")"
+    command rm -f -- "$tmp"
+    [[ -n "$cwd" && "$cwd" != "$PWD" ]] && builtin cd -- "$cwd"
+    return 0
+  }
+fi

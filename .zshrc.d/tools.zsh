@@ -11,6 +11,11 @@ if command -v mise >/dev/null 2>&1; then
   eval "$(mise activate zsh)"
 fi
 
+if (( _use_fancy_shell )) && command -v atuin >/dev/null 2>&1; then
+  # Takes over Ctrl-R from fzf (loaded earlier); the up arrow keeps its usual behavior.
+  _cached_init atuin atuin init zsh --disable-up-arrow
+fi
+
 if command -v direnv >/dev/null 2>&1; then
   _cached_init direnv direnv hook zsh
 fi

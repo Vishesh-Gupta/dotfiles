@@ -37,3 +37,6 @@
   ui = auto
 [help]
   autocorrect = prompt
+[alias]
+  # Syntax-aware diff with difftastic, when it is installed: git dft
+  dft = -c diff.external=difft diff

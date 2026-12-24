@@ -86,9 +86,23 @@ Tick **macOS settings** in the menu (off by default) to apply these. Re-running 
 - **Dock:** auto-hide, no recent apps, Spaces keep their order.
 - **Screenshots:** saved to `~/Screenshots`.
 
+## What's in the menu
+
+Run `dotfiles list` for the full catalog. Entries marked **on** are ticked by default; everything else is one keypress away.
+
+| Section | Tools |
+| --- | --- |
+| AI agents | Claude Code, Codex, Gemini CLI, Copilot CLI (**on**); opencode, Cursor agent, Crush, `llm`, aider, Ollama |
+| Languages | Node.js LTS, Python + uv + ruff, Rust (**on**); pnpm, Bun, Deno, Go |
+| Git | GitHub CLI (**on**); lazygit, Jujutsu (`jj`), difftastic (`git dft`), gitleaks, prek |
+| Utilities | Neovim, ast-grep, jq + yq, Zellij, bottom, glow, tealdeer (**on**); yazi (`y`), atuin, sd + xh, watchexec, fastfetch, age + sops, just, direnv, dust + duf, hyperfine, shellcheck + shfmt + actionlint |
+| Cloud | Terraform, kubectl + helm + k9s, AWS CLI, lazydocker + dive |
+| Apps (macOS) | Ghostty, JetBrains Mono Nerd Font (**on**); Claude, ChatGPT, Cursor, VS Code, Zed, OrbStack, Raycast, Rectangle |
+| System (macOS) | macOS settings (see below) |
+
 ## AI setup
 
-- **Agents in the menu:** Claude Code, Codex, Gemini CLI, Copilot CLI, opencode, Cursor agent, `llm` and aider. On macOS you can also pick the Claude and ChatGPT desktop apps.
+- **Agents in the menu:** Claude Code, Codex, Gemini CLI, Copilot CLI, opencode, Cursor agent, Crush, `llm` and aider, plus Ollama for running models locally. On macOS you can also pick the Claude and ChatGPT desktop apps.
 - **Shared instructions:** [`.config/ai/AGENTS.md`](.config/ai/AGENTS.md) is linked to `~/.claude/CLAUDE.md`, `~/.codex/AGENTS.md`, `~/.gemini/GEMINI.md` and `~/.config/opencode/AGENTS.md`, so every agent follows the same rules. Edit it once.
 - **API keys:** go in `~/.config/ai/secrets.env`, which is created as an empty `chmod 600` template and never tracked. zsh and bash load it. Most agents also support browser sign-in.
 - **Agents see your tools:** AI agents and editors run commands in non-interactive shells. `~/.zshenv`, `~/.profile` and `~/.bashrc` put mise's shims on `PATH`, so agents get the same `rg`, `node` and `python` as your terminal.
@@ -106,7 +120,8 @@ Tick **macOS settings** in the menu (off by default) to apply these. Re-running 
 - **git + delta:** highlighted diffs, `diff3` conflicts, `pull --rebase` with autostash, auto upstream on first push, pruning on fetch. Keep your name and email in `~/.gitconfig` (created empty by the installer, so `git config --global` writes there and not into this repo).
 - **mise:** per-project versions from `mise.toml`, `.nvmrc`, `.python-version`, `.go-version`.
 - **History:** 100k entries shared across shells, with no duplicates. Commands starting with a space are not saved.
-- **Helpers:** `view <file>`, `git-cleanup` (asks first), `tfinit`, `bench-shell`.
+- **atuin** (if ticked): takes over `Ctrl-R` with searchable, syncable history; the up arrow is unchanged.
+- **Helpers:** `view <file>`, `git-cleanup` (asks first), `tfinit`, `bench-shell`, `y` (yazi, leaves you in the directory you browsed to).
 - **Machine-specific settings:** put them in `~/.zshrc.local` (not tracked).
 
 ## Repository layout
